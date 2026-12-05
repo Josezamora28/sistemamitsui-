@@ -1,0 +1,1239 @@
+import sys
+from abc import ABC, abstractmethod
+from datetime import date, datetime, timedelta
+from enum import Enum
+
+
+class SistemaError(Exception):
+    def __init__(self, e_mensaje):
+        self.mensaje = e_mensaje
+        super().__init__(e_mensaje)
+
+
+class DniInvalidoError(SistemaError):
+    def __init__(self, e_dni):
+        self.dni = e_dni
+        super().__init__(f"DNI inválido: {e_dni}. Debe tener 8 dígitos numéricos.")
+
+
+class RucInvalidoError(SistemaError):
+    def __init__(self, e_ruc):
+        self.ruc = e_ruc
+        super().__init__(f"RUC inválido: {e_ruc}. Debe tener 11 dígitos numéricos.")
+
+
+class CampoVacioError(SistemaError):
+    def __init__(self, e_campo):
+        self.campo = e_campo
+        super().__init__(f"El campo '{e_campo}' es obligatorio.")
+
+
+class FechaInvalidaError(SistemaError):
+    def __init__(self, e_fecha):
+        self.fecha = e_fecha
+        super().__init__(f"Fecha inválida: {e_fecha}. Use el formato dd/mm/aaaa.")
+
+
+class CondicionInvalidaError(SistemaError):
+    def __init__(self, e_valor):
+        self.valor = e_valor
+        super().__init__(f"Condición inválida: {e_valor}. Solo se permite APTO o NO APTO.")
+
+
+class ProveedorNoEncontradoError(SistemaError):
+    def __init__(self, e_dni):
+        self.dni = e_dni
+        super().__init__(f"Proveedor no encontrado: {e_dni}.")
+
+
+class ProveedorExistenteError(SistemaError):
+    def __init__(self, e_dni):
+        self.dni = e_dni
+        super().__init__(f"Ya existe un proveedor registrado con el DNI {e_dni}.")
+
+
+class SCTRExistenteError(SistemaError):
+    def __init__(self, e_dni):
+        self.dni = e_dni
+        super().__init__(f"El proveedor {e_dni} ya tiene un SCTR registrado. Use la opción 6. Renovar SCTR.")
+
+
+class SCTRNoRegistradoError(SistemaError):
+    def __init__(self, e_dni):
+        self.dni = e_dni
+        super().__init__(f"El proveedor {e_dni} no tiene un SCTR registrado. Use la opción 2. Registrar SCTR.")
+
+
+class IngresoNoPermitidoError(SistemaError):
+    def __init__(self, e_motivo):
+        self.motivo = e_motivo
+        super().__init__(f"Ingreso no permitido: {e_motivo}")
+
+
+class RangoFechasInvalidoError(SistemaError):
+    def __init__(self, e_inicio, e_fin):
+        self.inicio = e_inicio
+        self.fin = e_fin
+        super().__init__("Rango de fechas inválido: la fecha final es anterior a la fecha inicial.")
+
+
+class PermisoDenegadoError(SistemaError):
+    def __init__(self, e_usuario, e_opcion):
+        self.usuario = e_usuario
+        self.opcion = e_opcion
+        super().__init__(f"El usuario {e_usuario} no tiene permiso para la opción {e_opcion}.")
+
+
+class CredencialesInvalidasError(SistemaError):
+    def __init__(self, e_usuario):
+        self.usuario = e_usuario
+        super().__init__("Usuario o clave incorrectos.")
+
+
+class CondicionAcceso(Enum):
+    APTO = "APTO"
+    NO_APTO = "NO APTO"
+
+    @staticmethod
+    def desde_texto(e_texto):
+        valor = e_texto.strip().upper().replace("_", " ")
+        for condicion in CondicionAcceso:
+            if condicion.value == valor:
+                return condicion
+        raise CondicionInvalidaError(e_texto)
+
+
+class EstadoSCTR(Enum):
+    NO_INICIADO = "No iniciado"
+    VIGENTE = "Vigente"
+    EXPIRADO = "Expirado"
+
+
+class TipoReporte(Enum):
+    EXPIRADOS = 1
+    PROXIMOS_VENCER = 2
+    INGRESOS_POR_AREA = 3
+
+
+class Fecha:
+    FORMATO = "%d/%m/%Y"
+
+    @staticmethod
+    def leer(e_texto):
+        try:
+            return datetime.strptime(e_texto.strip(), Fecha.FORMATO).date()
+        except ValueError:
+            raise FechaInvalidaError(e_texto)
+
+    @staticmethod
+    def texto(e_fecha):
+        return e_fecha.strftime(Fecha.FORMATO)
+
+
+def validar_obligatorio(e_valor, e_campo):
+    if e_valor is None or str(e_valor).strip() == "":
+        raise CampoVacioError(e_campo)
+    return str(e_valor).strip()
+
+
+class Persona(ABC):
+    def __init__(self, e_dni, e_nombres, e_apellidos):
+        self.__dni = Persona.validar_dni(e_dni)
+        self.__nombres = validar_obligatorio(e_nombres, "Nombres")
+        self.__apellidos = validar_obligatorio(e_apellidos, "Apellidos")
+
+    @staticmethod
+    def validar_dni(e_dni):
+        dni = validar_obligatorio(e_dni, "DNI")
+        if len(dni) != 8 or not dni.isdigit():
+            raise DniInvalidoError(dni)
+        return dni
+
+    @property
+    def dni(self):
+        return self.__dni
+
+    @property
+    def nombres(self):
+        return self.__nombres
+
+    @property
+    def apellidos(self):
+        return self.__apellidos
+
+    def get_nombre_completo(self):
+        return f"{self.__nombres} {self.__apellidos}"
+
+
+class EmpresaContratista:
+    def __init__(self, e_ruc, e_razon_social):
+        self.__ruc = EmpresaContratista.validar_ruc(e_ruc)
+        self.__razon_social = validar_obligatorio(e_razon_social, "Empresa")
+
+    @staticmethod
+    def validar_ruc(e_ruc):
+        ruc = validar_obligatorio(e_ruc, "RUC")
+        if len(ruc) != 11 or not ruc.isdigit():
+            raise RucInvalidoError(ruc)
+        return ruc
+
+    @property
+    def ruc(self):
+        return self.__ruc
+
+    @property
+    def razon_social(self):
+        return self.__razon_social
+
+
+class SCTR:
+    DURACION_DIAS = 30
+    DIAS_ALERTA = 7
+
+    def __init__(self, e_fecha_inicio):
+        self.__fecha_inicio = e_fecha_inicio
+        self.__fecha_vencimiento = self.calcular_vencimiento()
+
+    @property
+    def fecha_inicio(self):
+        return self.__fecha_inicio
+
+    @property
+    def fecha_vencimiento(self):
+        return self.__fecha_vencimiento
+
+    def calcular_vencimiento(self):
+        return self.__fecha_inicio + timedelta(days=SCTR.DURACION_DIAS)
+
+    def get_estado(self, e_hoy):
+        if e_hoy < self.__fecha_inicio:
+            return EstadoSCTR.NO_INICIADO
+        if e_hoy < self.__fecha_vencimiento:
+            return EstadoSCTR.VIGENTE
+        return EstadoSCTR.EXPIRADO
+
+    def dias_restantes(self, e_hoy):
+        return max((self.__fecha_vencimiento - e_hoy).days, 0)
+
+    def dias_atraso(self, e_hoy):
+        return max((e_hoy - self.__fecha_vencimiento).days, 0)
+
+    def dias_para_inicio(self, e_hoy):
+        return max((self.__fecha_inicio - e_hoy).days, 0)
+
+    def esta_proximo_a_vencer(self, e_hoy):
+        if self.get_estado(e_hoy) != EstadoSCTR.VIGENTE:
+            return False
+        return 1 <= self.dias_restantes(e_hoy) <= SCTR.DIAS_ALERTA
+
+    def renovar(self, e_nueva_fecha):
+        self.__fecha_inicio = e_nueva_fecha
+        self.__fecha_vencimiento = self.calcular_vencimiento()
+
+    def indicador_dias(self, e_hoy):
+        estado = self.get_estado(e_hoy)
+        if estado == EstadoSCTR.EXPIRADO:
+            return -self.dias_atraso(e_hoy)
+        if estado == EstadoSCTR.NO_INICIADO:
+            return 0
+        return self.dias_restantes(e_hoy)
+
+
+class Proveedor(Persona):
+    def __init__(self, e_dni, e_nombres, e_apellidos, e_empresa, e_area_solicitante,
+                 e_responsable_interno, e_trabajo_a_realizar, e_condicion=CondicionAcceso.APTO):
+        super().__init__(e_dni, e_nombres, e_apellidos)
+        self.empresa = e_empresa
+        self.area_solicitante = validar_obligatorio(e_area_solicitante, "Área solicitante")
+        self.responsable_interno = validar_obligatorio(e_responsable_interno, "Responsable interno")
+        self.trabajo_a_realizar = validar_obligatorio(e_trabajo_a_realizar, "Trabajo a realizar")
+        self.condicion = e_condicion
+        self.sctr = None
+
+    def es_apto(self):
+        return self.condicion == CondicionAcceso.APTO
+
+    def tiene_sctr(self):
+        return self.sctr is not None
+
+    def registrar_sctr(self, e_fecha_inicio):
+        if self.tiene_sctr():
+            raise SCTRExistenteError(self.dni)
+        self.sctr = SCTR(e_fecha_inicio)
+
+    def actualizar_datos(self, e_campo, e_valor):
+        if e_campo == 1:
+            ruc, razon_social = e_valor
+            self.empresa = EmpresaContratista(ruc, razon_social)
+        elif e_campo == 2:
+            self.area_solicitante = validar_obligatorio(e_valor, "Área solicitante")
+        elif e_campo == 3:
+            self.responsable_interno = validar_obligatorio(e_valor, "Responsable interno")
+        elif e_campo == 4:
+            self.trabajo_a_realizar = validar_obligatorio(e_valor, "Trabajo a realizar")
+        elif e_campo == 5:
+            self.condicion = CondicionAcceso.desde_texto(e_valor)
+        else:
+            raise SistemaError("Opción de actualización inválida.")
+
+    def estado_sctr_texto(self, e_hoy):
+        if not self.tiene_sctr():
+            return "Sin SCTR"
+        return self.sctr.get_estado(e_hoy).value
+
+    def mostrar_datos(self, e_hoy):
+        print(f"Proveedor          : {self.get_nombre_completo()}")
+        print(f"Empresa / RUC      : {self.empresa.razon_social} / {self.empresa.ruc}")
+        print(f"Área solicitante   : {self.area_solicitante}")
+        print(f"Responsable interno: {self.responsable_interno}")
+        print(f"Trabajo a realizar : {self.trabajo_a_realizar}")
+        print(f"Condición          : {self.condicion.value}")
+        print(LINEA)
+        if not self.tiene_sctr():
+            print("SCTR               : NO REGISTRADO")
+            return
+        print(f"SCTR  Inicio: {Fecha.texto(self.sctr.fecha_inicio)}   "
+              f"Vencimiento: {Fecha.texto(self.sctr.fecha_vencimiento)}")
+        estado = self.sctr.get_estado(e_hoy)
+        print(f"Estado del SCTR    : {estado.value.upper()}")
+        if estado == EstadoSCTR.VIGENTE:
+            print(f"Días restantes     : {self.sctr.dias_restantes(e_hoy)}")
+        elif estado == EstadoSCTR.EXPIRADO:
+            print(f"Días de atraso     : {self.sctr.dias_atraso(e_hoy)}")
+        else:
+            print(f"Días para inicio   : {self.sctr.dias_para_inicio(e_hoy)}")
+        if self.sctr.esta_proximo_a_vencer(e_hoy):
+            print(f"/!\\ ALERTA: SCTR próximo a vencer ({self.sctr.dias_restantes(e_hoy)} días)")
+
+
+class Usuario(Persona):
+    def __init__(self, e_dni, e_nombres, e_apellidos, e_usuario, e_clave):
+        super().__init__(e_dni, e_nombres, e_apellidos)
+        self.usuario = e_usuario
+        self.__clave = e_clave
+
+    def verificar_clave(self, e_clave):
+        return self.__clave == e_clave
+
+    @abstractmethod
+    def opciones_permitidas(self):
+        pass
+
+    @abstractmethod
+    def nombre_perfil(self):
+        pass
+
+    def tiene_permiso(self, e_opcion):
+        return e_opcion == 0 or e_opcion in self.opciones_permitidas()
+
+    def mostrar_menu(self):
+        for numero, texto, hu in OPCIONES_MENU:
+            if self.tiene_permiso(numero):
+                print(f"{numero:>2}. {texto:<40}{hu}")
+        print(" 0. Salir")
+
+
+class PersonalSeguridad(Usuario):
+    def opciones_permitidas(self):
+        return [3, 4, 5, 9]
+
+    def nombre_perfil(self):
+        return "Personal de Seguridad"
+
+
+class PersonalSolicitante(Usuario):
+    def opciones_permitidas(self):
+        return [1, 2, 3, 6, 7, 8, 9]
+
+    def nombre_perfil(self):
+        return "Personal Solicitante"
+
+
+class Administrador(Usuario):
+    def opciones_permitidas(self):
+        return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+    def nombre_perfil(self):
+        return "Administrador"
+
+
+class RegistroIngreso:
+    def __init__(self, e_fecha_hora, e_dni_proveedor, e_area, e_responsable, e_motivo, e_resultado):
+        self.fecha_hora = e_fecha_hora
+        self.dni_proveedor = e_dni_proveedor
+        self.area = e_area
+        self.responsable = e_responsable
+        self.motivo = e_motivo
+        self.resultado = e_resultado
+
+    def mostrar(self):
+        print(f"{self.fecha_hora.strftime('%d/%m/%Y')}  {self.fecha_hora.strftime('%H:%M')}  "
+              f"{self.area:<17}{self.motivo}")
+
+
+class ResultadoValidacion:
+    def __init__(self, e_permitido, e_detalle, e_motivo, e_alerta):
+        self.permitido = e_permitido
+        self.detalle = e_detalle
+        self.motivo = e_motivo
+        self.alerta = e_alerta
+
+
+class ReglaValidacion(ABC):
+    @abstractmethod
+    def descripcion(self, e_proveedor):
+        pass
+
+    @abstractmethod
+    def validar(self, e_proveedor, e_hoy):
+        pass
+
+    @abstractmethod
+    def mensaje_error(self, e_proveedor, e_hoy):
+        pass
+
+
+class ReglaCondicionApto(ReglaValidacion):
+    def descripcion(self, e_proveedor):
+        return "Condición del proveedor = APTO"
+
+    def validar(self, e_proveedor, e_hoy):
+        return e_proveedor.es_apto()
+
+    def mensaje_error(self, e_proveedor, e_hoy):
+        return "PROVEEDOR NO APTO"
+
+
+class ReglaSCTRRegistrado(ReglaValidacion):
+    def descripcion(self, e_proveedor):
+        return "SCTR registrado"
+
+    def validar(self, e_proveedor, e_hoy):
+        return e_proveedor.tiene_sctr()
+
+    def mensaje_error(self, e_proveedor, e_hoy):
+        return "SCTR NO REGISTRADO"
+
+
+class ReglaSCTRIniciado(ReglaValidacion):
+    def descripcion(self, e_proveedor):
+        if e_proveedor.tiene_sctr():
+            return f"SCTR iniciado ({Fecha.texto(e_proveedor.sctr.fecha_inicio)})"
+        return "SCTR iniciado"
+
+    def validar(self, e_proveedor, e_hoy):
+        return e_proveedor.tiene_sctr() and e_hoy >= e_proveedor.sctr.fecha_inicio
+
+    def mensaje_error(self, e_proveedor, e_hoy):
+        if not e_proveedor.tiene_sctr():
+            return "SCTR NO REGISTRADO"
+        return f"SCTR NO INICIADO (inicia en {e_proveedor.sctr.dias_para_inicio(e_hoy)} días)"
+
+
+class ReglaSCTRVigente(ReglaValidacion):
+    def descripcion(self, e_proveedor):
+        if e_proveedor.tiene_sctr():
+            return f"SCTR vigente (vence {Fecha.texto(e_proveedor.sctr.fecha_vencimiento)})"
+        return "SCTR vigente"
+
+    def validar(self, e_proveedor, e_hoy):
+        return e_proveedor.tiene_sctr() and e_proveedor.sctr.get_estado(e_hoy) == EstadoSCTR.VIGENTE
+
+    def mensaje_error(self, e_proveedor, e_hoy):
+        if not e_proveedor.tiene_sctr():
+            return "SCTR NO REGISTRADO"
+        if e_proveedor.sctr.get_estado(e_hoy) == EstadoSCTR.NO_INICIADO:
+            return "SCTR NO INICIADO"
+        return f"SCTR EXPIRADO ({e_proveedor.sctr.dias_atraso(e_hoy)} días de atraso)"
+
+
+class ControlAcceso:
+    def __init__(self):
+        self.reglas = []
+        self.historial = []
+        self.total_validaciones = 0
+        self.validaciones_rechazadas = 0
+
+    def agregar_regla(self, e_regla):
+        self.reglas.append(e_regla)
+
+    def validar_ingreso(self, e_proveedor, e_hoy, e_contabilizar=True):
+        detalle = []
+        motivo = ""
+        permitido = True
+        for regla in self.reglas:
+            cumple = regla.validar(e_proveedor, e_hoy)
+            detalle.append((regla.descripcion(e_proveedor), cumple))
+            if not cumple and permitido:
+                permitido = False
+                motivo = regla.mensaje_error(e_proveedor, e_hoy)
+        alerta = ""
+        if permitido and e_proveedor.sctr.esta_proximo_a_vencer(e_hoy):
+            alerta = f"Al SCTR le quedan {e_proveedor.sctr.dias_restantes(e_hoy)} días de vigencia"
+        if e_contabilizar:
+            self.total_validaciones += 1
+            if not permitido:
+                self.validaciones_rechazadas += 1
+        return ResultadoValidacion(permitido, detalle, motivo, alerta)
+
+    def registrar_ingreso(self, e_proveedor, e_fecha_hora, e_motivo):
+        motivo = validar_obligatorio(e_motivo, "Motivo de ingreso")
+        resultado = self.validar_ingreso(e_proveedor, e_fecha_hora.date())
+        if not resultado.permitido:
+            raise IngresoNoPermitidoError(resultado.motivo)
+        objRegistro = RegistroIngreso(e_fecha_hora, e_proveedor.dni, e_proveedor.area_solicitante,
+                                      e_proveedor.responsable_interno, motivo, "PERMITIDO")
+        self.historial.append(objRegistro)
+        return objRegistro
+
+    def cargar_historico(self, e_registro):
+        self.historial.append(e_registro)
+        self.total_validaciones += 1
+
+    def cargar_rechazo_historico(self):
+        self.total_validaciones += 1
+        self.validaciones_rechazadas += 1
+
+    def historial_por_dni(self, e_dni):
+        return [registro for registro in self.historial if registro.dni_proveedor == e_dni]
+
+    def ingresos_en_rango(self, e_inicio, e_fin):
+        return [registro for registro in self.historial if e_inicio <= registro.fecha_hora.date() <= e_fin]
+
+    def tasa_rechazo(self):
+        if self.total_validaciones == 0:
+            return 0.0
+        return self.validaciones_rechazadas / self.total_validaciones * 100
+
+
+class RepositorioProveedores:
+    __instancia = None
+
+    def __init__(self):
+        if RepositorioProveedores.__instancia is not None:
+            raise SistemaError("Use RepositorioProveedores.get_instancia().")
+        self.__proveedores = []
+
+    @staticmethod
+    def get_instancia():
+        if RepositorioProveedores.__instancia is None:
+            RepositorioProveedores.__instancia = RepositorioProveedores()
+        return RepositorioProveedores.__instancia
+
+    @staticmethod
+    def reiniciar():
+        RepositorioProveedores.__instancia = None
+
+    def agregar(self, e_proveedor):
+        if self.existe(e_proveedor.dni):
+            raise ProveedorExistenteError(e_proveedor.dni)
+        self.__proveedores.append(e_proveedor)
+
+    def existe(self, e_dni):
+        return any(proveedor.dni == e_dni for proveedor in self.__proveedores)
+
+    def buscar_por_dni(self, e_dni):
+        dni = Persona.validar_dni(e_dni)
+        for proveedor in self.__proveedores:
+            if proveedor.dni == dni:
+                return proveedor
+        raise ProveedorNoEncontradoError(dni)
+
+    def listar(self):
+        return list(self.__proveedores)
+
+
+class Reporte(ABC):
+    def __init__(self, e_titulo):
+        self.titulo = e_titulo
+
+    def generar(self, e_proveedores, e_hoy):
+        lista = self.filtrar(e_proveedores, e_hoy)
+        print(self.titulo)
+        print(self.encabezado())
+        print(LINEA)
+        if len(lista) == 0:
+            print(self.mensaje_vacio())
+            return lista
+        for proveedor in lista:
+            self.imprimir_fila(proveedor, e_hoy)
+        return lista
+
+    @abstractmethod
+    def filtrar(self, e_proveedores, e_hoy):
+        pass
+
+    @abstractmethod
+    def encabezado(self):
+        pass
+
+    @abstractmethod
+    def imprimir_fila(self, e_proveedor, e_hoy):
+        pass
+
+    @abstractmethod
+    def mensaje_vacio(self):
+        pass
+
+
+class ReporteExpirados(Reporte):
+    def __init__(self):
+        super().__init__("a) SCTR EXPIRADOS")
+
+    def filtrar(self, e_proveedores, e_hoy):
+        lista = [p for p in e_proveedores if p.tiene_sctr() and p.sctr.get_estado(e_hoy) == EstadoSCTR.EXPIRADO]
+        return sorted(lista, key=lambda p: p.sctr.dias_atraso(e_hoy), reverse=True)
+
+    def encabezado(self):
+        return f"{'DNI':<10}{'PROVEEDOR':<21}{'EMPRESA':<20}{'VENCIMIENTO':<13}{'DÍAS ATRASO':>11}"
+
+    def imprimir_fila(self, e_proveedor, e_hoy):
+        print(f"{e_proveedor.dni:<10}{e_proveedor.get_nombre_completo()[:20]:<21}"
+              f"{e_proveedor.empresa.razon_social[:19]:<20}{Fecha.texto(e_proveedor.sctr.fecha_vencimiento):<13}"
+              f"{e_proveedor.sctr.dias_atraso(e_hoy):>11}")
+
+    def mensaje_vacio(self):
+        return "No existen proveedores con SCTR expirado."
+
+
+class ReporteProximosVencer(Reporte):
+    def __init__(self):
+        super().__init__(f"b) SCTR PRÓXIMOS A VENCER (1 a {SCTR.DIAS_ALERTA} días) - ordenado de menor a mayor")
+
+    def filtrar(self, e_proveedores, e_hoy):
+        lista = [p for p in e_proveedores if p.tiene_sctr() and p.sctr.esta_proximo_a_vencer(e_hoy)]
+        return sorted(lista, key=lambda p: p.sctr.dias_restantes(e_hoy))
+
+    def encabezado(self):
+        return f"{'DNI':<10}{'PROVEEDOR':<21}{'EMPRESA':<20}{'VENCIMIENTO':<13}{'DÍAS RESTANTES':>14}"
+
+    def imprimir_fila(self, e_proveedor, e_hoy):
+        print(f"{e_proveedor.dni:<10}{e_proveedor.get_nombre_completo()[:20]:<21}"
+              f"{e_proveedor.empresa.razon_social[:19]:<20}{Fecha.texto(e_proveedor.sctr.fecha_vencimiento):<13}"
+              f"{e_proveedor.sctr.dias_restantes(e_hoy):>14}")
+
+    def mensaje_vacio(self):
+        return "No existen proveedores con SCTR próximo a vencer."
+
+
+class ReporteIngresosPorArea(Reporte):
+    def __init__(self, e_control, e_fecha_inicio, e_fecha_fin):
+        super().__init__("INDICADORES DE INGRESOS POR ÁREA")
+        if e_fecha_fin < e_fecha_inicio:
+            raise RangoFechasInvalidoError(e_fecha_inicio, e_fecha_fin)
+        self.control = e_control
+        self.fecha_inicio = e_fecha_inicio
+        self.fecha_fin = e_fecha_fin
+        self.ingresos = []
+
+    def filtrar(self, e_proveedores, e_hoy):
+        self.ingresos = self.control.ingresos_en_rango(self.fecha_inicio, self.fecha_fin)
+        return self.ingresos
+
+    def ingresos_por_area(self):
+        conteo = {}
+        for registro in self.ingresos:
+            conteo[registro.area] = conteo.get(registro.area, 0) + 1
+        return dict(sorted(conteo.items(), key=lambda item: item[1], reverse=True))
+
+    def porcentaje_por_area(self):
+        total = len(self.ingresos)
+        if total == 0:
+            return {}
+        return {area: cantidad / total * 100 for area, cantidad in self.ingresos_por_area().items()}
+
+    def dias_periodo(self):
+        return (self.fecha_fin - self.fecha_inicio).days + 1
+
+    def promedio_diario(self):
+        return len(self.ingresos) / self.dias_periodo()
+
+    def area_con_mas_ingresos(self):
+        conteo = self.ingresos_por_area()
+        if len(conteo) == 0:
+            return "-"
+        return next(iter(conteo))
+
+    @staticmethod
+    def indice_cumplimiento(e_proveedores, e_hoy):
+        if len(e_proveedores) == 0:
+            return 0, 0, 0.0
+        cumplen = sum(1 for p in e_proveedores
+                      if p.es_apto() and p.tiene_sctr() and p.sctr.get_estado(e_hoy) == EstadoSCTR.VIGENTE)
+        return cumplen, len(e_proveedores), cumplen / len(e_proveedores) * 100
+
+    def encabezado(self):
+        return f"{'ÁREA':<25}{'INGRESOS':>8}{'%':>10}"
+
+    def imprimir_fila(self, e_proveedor, e_hoy):
+        pass
+
+    def mensaje_vacio(self):
+        return "No existen ingresos en el periodo seleccionado."
+
+    def generar(self, e_proveedores, e_hoy):
+        self.filtrar(e_proveedores, e_hoy)
+        print(f"Periodo: {Fecha.texto(self.fecha_inicio)} al {Fecha.texto(self.fecha_fin)} "
+              f"({self.dias_periodo()} días)")
+        print(LINEA)
+        if len(self.ingresos) == 0:
+            print(self.mensaje_vacio())
+            return self.ingresos
+        print(self.encabezado())
+        conteo = self.ingresos_por_area()
+        porcentajes = self.porcentaje_por_area()
+        for area, cantidad in conteo.items():
+            print(f"{area:<25}{cantidad:>8}{formato_decimal(porcentajes[area]) + ' %':>10}")
+        print(LINEA)
+        cumplen, total, indice = ReporteIngresosPorArea.indice_cumplimiento(e_proveedores, e_hoy)
+        print(f"Total de ingresos          : {len(self.ingresos)}")
+        print(f"Área con más ingresos      : {self.area_con_mas_ingresos()}")
+        print(f"Promedio diario de ingresos: {formato_decimal(self.promedio_diario())}")
+        print(f"Tasa de rechazo            : {self.control.validaciones_rechazadas} / "
+              f"{self.control.total_validaciones} = {formato_decimal(self.control.tasa_rechazo())} %")
+        print(f"Índice de cumplimiento     : {cumplen} / {total} = {formato_decimal(indice)} % "
+              f"(APTO con SCTR vigente)")
+        return self.ingresos
+
+
+class ReporteFactory:
+    @staticmethod
+    def crear(e_tipo, e_control=None, e_fecha_inicio=None, e_fecha_fin=None):
+        if e_tipo == TipoReporte.EXPIRADOS:
+            return ReporteExpirados()
+        if e_tipo == TipoReporte.PROXIMOS_VENCER:
+            return ReporteProximosVencer()
+        if e_tipo == TipoReporte.INGRESOS_POR_AREA:
+            return ReporteIngresosPorArea(e_control, e_fecha_inicio, e_fecha_fin)
+        raise SistemaError("Tipo de reporte no soportado.")
+
+
+class SistemaControlProveedores:
+    def __init__(self, e_fecha_hoy):
+        self.fecha_hoy = e_fecha_hoy
+        self.repositorio = RepositorioProveedores.get_instancia()
+        self.control = ControlAcceso()
+        self.control.agregar_regla(ReglaCondicionApto())
+        self.control.agregar_regla(ReglaSCTRRegistrado())
+        self.control.agregar_regla(ReglaSCTRIniciado())
+        self.control.agregar_regla(ReglaSCTRVigente())
+        self.usuarios = []
+
+    def agregar_usuario(self, e_usuario):
+        self.usuarios.append(e_usuario)
+
+    def iniciar_sesion(self, e_usuario, e_clave):
+        for usuario in self.usuarios:
+            if usuario.usuario == e_usuario and usuario.verificar_clave(e_clave):
+                return usuario
+        raise CredencialesInvalidasError(e_usuario)
+
+    def registrar_proveedor(self, e_dni, e_nombres, e_apellidos, e_ruc, e_razon_social, e_area,
+                            e_responsable, e_trabajo, e_condicion="APTO"):
+        dni = Persona.validar_dni(e_dni)
+        if self.repositorio.existe(dni):
+            raise ProveedorExistenteError(dni)
+        objEmpresa = EmpresaContratista(e_ruc, e_razon_social)
+        objProveedor = Proveedor(dni, e_nombres, e_apellidos, objEmpresa, e_area, e_responsable,
+                                 e_trabajo, CondicionAcceso.desde_texto(e_condicion))
+        self.repositorio.agregar(objProveedor)
+        return objProveedor
+
+    def registrar_sctr(self, e_dni, e_fecha_inicio):
+        objProveedor = self.repositorio.buscar_por_dni(e_dni)
+        objProveedor.registrar_sctr(Fecha.leer(e_fecha_inicio))
+        return objProveedor
+
+    def buscar_por_dni(self, e_dni):
+        return self.repositorio.buscar_por_dni(e_dni)
+
+    def validar_ingreso(self, e_dni):
+        objProveedor = self.repositorio.buscar_por_dni(e_dni)
+        return objProveedor, self.control.validar_ingreso(objProveedor, self.fecha_hoy)
+
+    def registrar_ingreso(self, e_dni, e_motivo):
+        objProveedor = self.repositorio.buscar_por_dni(e_dni)
+        fecha_hora = datetime.combine(self.fecha_hoy, datetime.now().time().replace(second=0, microsecond=0))
+        return objProveedor, self.control.registrar_ingreso(objProveedor, fecha_hora, e_motivo)
+
+    def historial_por_dni(self, e_dni):
+        dni = Persona.validar_dni(e_dni)
+        return self.control.historial_por_dni(dni)
+
+    def renovar_sctr(self, e_dni, e_nueva_fecha):
+        objProveedor = self.repositorio.buscar_por_dni(e_dni)
+        if not objProveedor.tiene_sctr():
+            raise SCTRNoRegistradoError(objProveedor.dni)
+        objProveedor.sctr.renovar(Fecha.leer(e_nueva_fecha))
+        return objProveedor
+
+    def actualizar_proveedor(self, e_dni, e_campo, e_valor):
+        objProveedor = self.repositorio.buscar_por_dni(e_dni)
+        objProveedor.actualizar_datos(e_campo, e_valor)
+        return objProveedor
+
+    def listar_proveedores(self):
+        return self.repositorio.listar()
+
+    def generar_reporte_vencimientos(self):
+        print(f"REPORTE DE VENCIMIENTOS      Fecha: {Fecha.texto(self.fecha_hoy)}")
+        print(SEPARADOR)
+        for tipo in (TipoReporte.EXPIRADOS, TipoReporte.PROXIMOS_VENCER):
+            objReporte = ReporteFactory.crear(tipo)
+            objReporte.generar(self.repositorio.listar(), self.fecha_hoy)
+            print()
+
+    def generar_indicadores(self, e_fecha_inicio, e_fecha_fin):
+        objReporte = ReporteFactory.crear(TipoReporte.INGRESOS_POR_AREA, self.control,
+                                          Fecha.leer(e_fecha_inicio), Fecha.leer(e_fecha_fin))
+        print(objReporte.titulo)
+        print(SEPARADOR)
+        objReporte.generar(self.repositorio.listar(), self.fecha_hoy)
+        return objReporte
+
+
+SEPARADOR = "=" * 74
+LINEA = "-" * 74
+OPCIONES_MENU = [
+    (1, "Registrar proveedor", "(HU-01)"),
+    (2, "Registrar SCTR", "(HU-02)"),
+    (3, "Buscar proveedor por DNI", "(HU-03, HU-04)"),
+    (4, "Validar autorización de ingreso", "(HU-05)"),
+    (5, "Registrar ingreso / Ver historial", "(HU-06)"),
+    (6, "Renovar SCTR", "(HU-07)"),
+    (7, "Actualizar proveedor", "(HU-08)"),
+    (8, "Listar proveedores", "(HU-09)"),
+    (9, "Reporte SCTR expirados / por vencer", "(HU-10)"),
+    (10, "Indicadores de ingresos por área", "(HU-11)"),
+]
+
+
+def formato_decimal(e_valor):
+    return f"{e_valor:.1f}".replace(".", ",")
+
+
+def cabecera(e_titulo):
+    print()
+    print(SEPARADOR)
+    print("MITSUI AUTOMOTRIZ | CONTROL DE PROVEEDORES")
+    print(e_titulo)
+    print(SEPARADOR)
+
+
+def cargar_datos_iniciales(e_sistema):
+    e_sistema.agregar_usuario(Administrador("40000001", "Paul", "Rivas", "admin01", "admin123"))
+    e_sistema.agregar_usuario(PersonalSeguridad("40000002", "Mario", "Gómez", "seguridad01", "seg123"))
+    e_sistema.agregar_usuario(PersonalSolicitante("40000003", "Carlos", "Medina", "solicitante01", "sol123"))
+
+    e_sistema.registrar_proveedor("11111111", "Lucía", "Rojas Sánchez", "20000000001", "Servicios Técnicos Demo",
+                                  "Infraestructura", "Carlos Medina", "Mantenimiento de luminarias", "APTO")
+    e_sistema.registrar_sctr("11111111", "10/11/2026")
+    e_sistema.registrar_proveedor("22222222", "Diego", "Paredes Ruiz", "20000000002", "Instalaciones Demo",
+                                  "Tecnologías de Inf.", "Rosa Vega", "Cableado estructurado", "APTO")
+    e_sistema.registrar_sctr("22222222", "26/10/2026")
+    e_sistema.registrar_proveedor("33333333", "Ana", "Salas Torres", "20000000003", "Mobiliario Demo",
+                                  "Administración", "Luis Paz", "Instalación de mobiliario", "NO APTO")
+    e_sistema.registrar_sctr("33333333", "20/11/2026")
+    e_sistema.registrar_proveedor("44444444", "Pedro", "Lázaro Cruz", "20000000004", "Taller Demo",
+                                  "Taller / Postventa", "Jorge Ríos", "Calibración de elevadores", "APTO")
+    e_sistema.registrar_proveedor("77777777", "Jorge", "Castro Díaz", "20000000007", "Seguridad Integral Demo",
+                                  "Taller / Postventa", "Jorge Ríos", "Instalación de cámaras", "APTO")
+    e_sistema.registrar_sctr("77777777", "15/10/2026")
+
+    historico = [
+        ("12/11/2026 09:02", "11111111", "Infraestructura", "Carlos Medina", "Inspección inicial"),
+        ("20/11/2026 08:40", "11111111", "Infraestructura", "Carlos Medina", "Cambio de luminarias"),
+        ("21/11/2026 10:15", "22222222", "Tecnologías de Inf.", "Rosa Vega", "Cableado piso 2"),
+        ("24/11/2026 14:30", "22222222", "Tecnologías de Inf.", "Rosa Vega", "Cableado piso 3"),
+        ("10/11/2026 15:45", "77777777", "Taller / Postventa", "Jorge Ríos", "Instalación de cámaras"),
+        ("25/11/2026 09:10", "33333333", "Administración", "Luis Paz", "Medición de oficinas"),
+        ("27/11/2026 11:00", "11111111", "Infraestructura", "Carlos Medina", "Revisión de tableros"),
+        ("01/12/2026 08:20", "33333333", "Administración", "Luis Paz", "Entrega de escritorios"),
+    ]
+    for fecha_hora, dni, area, responsable, motivo in historico:
+        e_sistema.control.cargar_historico(RegistroIngreso(datetime.strptime(fecha_hora, "%d/%m/%Y %H:%M"),
+                                                           dni, area, responsable, motivo, "PERMITIDO"))
+    e_sistema.control.cargar_rechazo_historico()
+
+
+def mostrar_resultado_validacion(e_proveedor, e_resultado):
+    print(f"Proveedor: {e_proveedor.get_nombre_completo()}")
+    print(LINEA)
+    for numero, (descripcion, cumple) in enumerate(e_resultado.detalle, start=1):
+        marca = "OK" if cumple else "X"
+        print(f"Regla {numero}  {descripcion:<38} {'.' * 6} {marca}")
+    print(LINEA)
+    if e_resultado.permitido:
+        print("RESULTADO: INGRESO PERMITIDO")
+        if e_resultado.alerta:
+            print(f"/!\\ Alerta: {e_resultado.alerta}")
+    else:
+        print(f"RESULTADO: INGRESO NO PERMITIDO: {e_resultado.motivo}")
+
+
+def imprimir_lista_proveedores(e_proveedores, e_hoy):
+    print(f"{'DNI':<10}{'PROVEEDOR':<21}{'EMPRESA':<25}{'SCTR':<10}{'DÍAS':>5}  CONDICIÓN")
+    print(LINEA)
+    for proveedor in e_proveedores:
+        dias = str(proveedor.sctr.indicador_dias(e_hoy)) if proveedor.tiene_sctr() else "-"
+        print(f"{proveedor.dni:<10}{proveedor.get_nombre_completo()[:20]:<21}"
+              f"{proveedor.empresa.razon_social[:24]:<25}{proveedor.estado_sctr_texto(e_hoy):<10}"
+              f"{dias:>5}  {proveedor.condicion.value}")
+    print(LINEA)
+    print(f"Total de proveedores: {len(e_proveedores)}")
+
+
+def imprimir_historial(e_dni, e_historial):
+    print()
+    print(f"HISTORIAL DE INGRESOS - DNI {e_dni}")
+    print(LINEA)
+    if len(e_historial) == 0:
+        print("El proveedor no registra ingresos anteriores.")
+        return
+    print(f"{'FECHA':<12}{'HORA':<7}{'ÁREA':<17}MOTIVO")
+    for registro in e_historial:
+        registro.mostrar()
+
+
+class MenuPrincipal:
+    def __init__(self, e_sistema):
+        self.sistema = e_sistema
+        self.usuario = None
+
+    def leer(self, e_mensaje):
+        return input(e_mensaje).strip()
+
+    def leer_opcion(self):
+        texto = self.leer("\nSeleccione una opción: ")
+        if not texto.isdigit():
+            return -1
+        return int(texto)
+
+    def iniciar_sesion(self):
+        cabecera("INICIO DE SESIÓN")
+        print("Usuarios de prueba: admin01/admin123 | seguridad01/seg123 | solicitante01/sol123")
+        while self.usuario is None:
+            try:
+                self.usuario = self.sistema.iniciar_sesion(self.leer("Usuario: "), self.leer("Clave  : "))
+            except CredencialesInvalidasError as e:
+                print(f"[Error] {e}")
+
+    def ejecutar(self):
+        self.iniciar_sesion()
+        acciones = {
+            1: self.opcion_registrar_proveedor,
+            2: self.opcion_registrar_sctr,
+            3: self.opcion_buscar_proveedor,
+            4: self.opcion_validar_ingreso,
+            5: self.opcion_registrar_ingreso,
+            6: self.opcion_renovar_sctr,
+            7: self.opcion_actualizar_proveedor,
+            8: self.opcion_listar_proveedores,
+            9: self.opcion_reporte_vencimientos,
+            10: self.opcion_indicadores,
+        }
+        while True:
+            cabecera(f"MENÚ PRINCIPAL      Usuario: {self.usuario.usuario} ({self.usuario.nombre_perfil()})"
+                     f"      Fecha: {Fecha.texto(self.sistema.fecha_hoy)}")
+            self.usuario.mostrar_menu()
+            opcion = self.leer_opcion()
+            if opcion == 0:
+                print("Sesión finalizada. Hasta luego.")
+                break
+            try:
+                if opcion not in acciones:
+                    raise SistemaError("Opción inválida.")
+                if not self.usuario.tiene_permiso(opcion):
+                    raise PermisoDenegadoError(self.usuario.usuario, opcion)
+                acciones[opcion]()
+            except SistemaError as e:
+                print(f"[Error] {e}")
+            self.leer("\nPresione Enter para continuar...")
+
+    def opcion_registrar_proveedor(self):
+        cabecera("REGISTRAR PROVEEDOR")
+        objProveedor = self.sistema.registrar_proveedor(
+            self.leer("DNI                  : "),
+            self.leer("Nombres              : "),
+            self.leer("Apellidos            : "),
+            self.leer("RUC                  : "),
+            self.leer("Empresa              : "),
+            self.leer("Área solicitante     : "),
+            self.leer("Responsable interno  : "),
+            self.leer("Trabajo a realizar   : "),
+            self.leer("Condición [APTO / NO APTO]: ") or "APTO")
+        print(LINEA)
+        print(f">> Proveedor registrado correctamente: {objProveedor.get_nombre_completo()}")
+
+    def opcion_registrar_sctr(self):
+        cabecera("REGISTRAR SCTR")
+        dni = self.leer("Ingrese DNI del proveedor     : ")
+        objProveedor = self.sistema.buscar_por_dni(dni)
+        print(f"Proveedor                     : {objProveedor.get_nombre_completo()}")
+        if objProveedor.tiene_sctr():
+            raise SCTRExistenteError(objProveedor.dni)
+        fecha = self.leer("Fecha de inicio (dd/mm/aaaa)  : ")
+        self.sistema.registrar_sctr(dni, fecha)
+        hoy = self.sistema.fecha_hoy
+        print(LINEA)
+        print(f"Duración                      : {SCTR.DURACION_DIAS} días calendario")
+        print(f"Fecha de vencimiento calculada: {Fecha.texto(objProveedor.sctr.fecha_vencimiento)}")
+        print(f"Estado actual                 : {objProveedor.sctr.get_estado(hoy).value.upper()}")
+        print(LINEA)
+        print(">> SCTR registrado correctamente.")
+
+    def opcion_buscar_proveedor(self):
+        cabecera("BUSCAR PROVEEDOR POR DNI")
+        objProveedor = self.sistema.buscar_por_dni(self.leer("Ingrese DNI: "))
+        print(LINEA)
+        objProveedor.mostrar_datos(self.sistema.fecha_hoy)
+
+    def opcion_validar_ingreso(self):
+        cabecera("VALIDAR AUTORIZACIÓN DE INGRESO")
+        objProveedor, objResultado = self.sistema.validar_ingreso(self.leer("Ingrese DNI: "))
+        mostrar_resultado_validacion(objProveedor, objResultado)
+
+    def opcion_registrar_ingreso(self):
+        cabecera("REGISTRAR INGRESO DE PROVEEDOR")
+        print("1. Registrar ingreso")
+        print("2. Ver historial de ingresos")
+        sub = self.leer("Opción: ")
+        dni = self.leer("DNI                 : ")
+        if sub == "2":
+            imprimir_historial(dni, self.sistema.historial_por_dni(dni))
+            return
+        objProveedor = self.sistema.buscar_por_dni(dni)
+        print(f"Proveedor           : {objProveedor.get_nombre_completo()}")
+        print(f"Área solicitante    : {objProveedor.area_solicitante}")
+        print(f"Responsable interno : {objProveedor.responsable_interno}")
+        motivo = self.leer("Motivo de ingreso   : ")
+        objProveedor, objRegistro = self.sistema.registrar_ingreso(dni, motivo)
+        print(f"Fecha y hora        : {objRegistro.fecha_hora.strftime('%d/%m/%Y %H:%M')} (automático)")
+        print(LINEA)
+        print(">> Ingreso registrado correctamente.")
+        imprimir_historial(dni, self.sistema.historial_por_dni(dni))
+
+    def opcion_renovar_sctr(self):
+        cabecera("RENOVAR SCTR")
+        dni = self.leer("Ingrese DNI: ")
+        objProveedor = self.sistema.buscar_por_dni(dni)
+        if not objProveedor.tiene_sctr():
+            raise SCTRNoRegistradoError(objProveedor.dni)
+        hoy = self.sistema.fecha_hoy
+        print(f"Proveedor           : {objProveedor.get_nombre_completo()}")
+        print(f"SCTR actual         : {Fecha.texto(objProveedor.sctr.fecha_inicio)} - "
+              f"{Fecha.texto(objProveedor.sctr.fecha_vencimiento)} ({objProveedor.estado_sctr_texto(hoy).upper()})")
+        fecha = self.leer("Nueva fecha de inicio (dd/mm/aaaa): ")
+        self.sistema.renovar_sctr(dni, fecha)
+        print(LINEA)
+        print(f"Nueva fecha de vencimiento calculada: {Fecha.texto(objProveedor.sctr.fecha_vencimiento)}")
+        print(f"Nuevo estado        : {objProveedor.estado_sctr_texto(hoy).upper()}   "
+              f"Días restantes: {objProveedor.sctr.dias_restantes(hoy)}")
+        print(f"Condición           : {objProveedor.condicion.value} (se mantiene)")
+        print(LINEA)
+        print(">> SCTR renovado correctamente.")
+
+    def opcion_actualizar_proveedor(self):
+        cabecera("ACTUALIZAR PROVEEDOR")
+        dni = self.leer("Ingrese DNI: ")
+        objProveedor = self.sistema.buscar_por_dni(dni)
+        print(f"Datos actuales: {objProveedor.get_nombre_completo()} | {objProveedor.empresa.razon_social} | "
+              f"{objProveedor.area_solicitante} | {objProveedor.condicion.value}")
+        print(LINEA)
+        print("Seleccione el dato a modificar:")
+        print("  1. Empresa / RUC")
+        print("  2. Área solicitante")
+        print("  3. Responsable interno")
+        print("  4. Trabajo a realizar")
+        print("  5. Condición (APTO / NO APTO)")
+        print("  0. Volver")
+        campo = self.leer("Opción: ")
+        if campo == "0":
+            return
+        if not campo.isdigit() or int(campo) not in range(1, 6):
+            raise SistemaError("Opción de actualización inválida.")
+        campo = int(campo)
+        if campo == 1:
+            valor = (self.leer("Nuevo RUC     : "), self.leer("Nueva empresa : "))
+        elif campo == 5:
+            valor = self.leer("Nueva condición [APTO / NO APTO]: ")
+        else:
+            valor = self.leer("Nuevo valor: ")
+        self.sistema.actualizar_proveedor(dni, campo, valor)
+        print(LINEA)
+        print(">> Proveedor actualizado correctamente.")
+
+    def opcion_listar_proveedores(self):
+        cabecera(f"LISTA DE PROVEEDORES      Fecha: {Fecha.texto(self.sistema.fecha_hoy)}")
+        proveedores = self.sistema.listar_proveedores()
+        if len(proveedores) == 0:
+            print("No existen proveedores registrados.")
+            return
+        imprimir_lista_proveedores(proveedores, self.sistema.fecha_hoy)
+
+    def opcion_reporte_vencimientos(self):
+        cabecera(f"REPORTE DE VENCIMIENTOS      Fecha: {Fecha.texto(self.sistema.fecha_hoy)}")
+        for tipo in (TipoReporte.EXPIRADOS, TipoReporte.PROXIMOS_VENCER):
+            ReporteFactory.crear(tipo).generar(self.sistema.listar_proveedores(), self.sistema.fecha_hoy)
+            print()
+
+    def opcion_indicadores(self):
+        cabecera("INDICADORES DE INGRESOS POR ÁREA")
+        inicio = self.leer("Fecha inicial (dd/mm/aaaa): ")
+        fin = self.leer("Fecha final   (dd/mm/aaaa): ")
+        objReporte = ReporteFactory.crear(TipoReporte.INGRESOS_POR_AREA, self.sistema.control,
+                                          Fecha.leer(inicio), Fecha.leer(fin))
+        objReporte.generar(self.sistema.listar_proveedores(), self.sistema.fecha_hoy)
+
+
+def ejecutar_paso(e_titulo, e_funcion):
+    print()
+    print(f">>> {e_titulo}")
+    try:
+        e_funcion()
+    except SistemaError as e:
+        print(f"[Error] {e}")
+
+
+def demostracion(e_sistema):
+    hoy = e_sistema.fecha_hoy
+    objAdmin = e_sistema.iniciar_sesion("admin01", "admin123")
+    objSeguridad = e_sistema.iniciar_sesion("seguridad01", "seg123")
+    objSolicitante = e_sistema.iniciar_sesion("solicitante01", "sol123")
+
+    cabecera(f"DEMOSTRACIÓN AUTOMÁTICA      Fecha del sistema: {Fecha.texto(hoy)}")
+    print("Polimorfismo: cada usuario muestra un menú distinto")
+    for objUsuario in (objAdmin, objSeguridad, objSolicitante):
+        print(LINEA)
+        print(f"Menú de {objUsuario.usuario} ({objUsuario.nombre_perfil()})")
+        objUsuario.mostrar_menu()
+
+    def probar_permiso():
+        if not objSeguridad.tiene_permiso(1):
+            raise PermisoDenegadoError(objSeguridad.usuario, 1)
+    ejecutar_paso("Permiso: seguridad01 intenta registrar un proveedor", probar_permiso)
+
+    cabecera("HU-01 REGISTRAR PROVEEDOR")
+    ejecutar_paso("Registro correcto", lambda: print(">> Proveedor registrado correctamente: " +
+        e_sistema.registrar_proveedor("55555555", "María", "Flores León", "20000000005", "Pintura Demo",
+                                      "Infraestructura", "Carlos Medina", "Pintado de fachada").get_nombre_completo()))
+    ejecutar_paso("DNI duplicado", lambda: e_sistema.registrar_proveedor(
+        "11111111", "Otro", "Proveedor", "20000000009", "Demo", "TI", "X", "Y"))
+    ejecutar_paso("DNI inválido", lambda: e_sistema.registrar_proveedor(
+        "1234A", "Otro", "Proveedor", "20000000009", "Demo", "TI", "X", "Y"))
+    ejecutar_paso("RUC inválido", lambda: e_sistema.registrar_proveedor(
+        "88888888", "Otro", "Proveedor", "2000", "Demo", "TI", "X", "Y"))
+    ejecutar_paso("Campo vacío", lambda: e_sistema.registrar_proveedor(
+        "88888888", "", "Proveedor", "20000000009", "Demo", "TI", "X", "Y"))
+
+    cabecera("HU-02 REGISTRAR VIGENCIA DEL SCTR")
+
+    def registrar_sctr_ok():
+        objProveedor = e_sistema.registrar_sctr("55555555", "25/11/2026")
+        print(f"Fecha de inicio               : {Fecha.texto(objProveedor.sctr.fecha_inicio)}")
+        print(f"Duración                      : {SCTR.DURACION_DIAS} días calendario")
+        print(f"Fecha de vencimiento calculada: {Fecha.texto(objProveedor.sctr.fecha_vencimiento)}")
+        print(f"Estado actual                 : {objProveedor.sctr.get_estado(hoy).value.upper()}")
+        print(">> SCTR registrado correctamente.")
+    ejecutar_paso("Registro correcto (25/11/2026 + 30 días)", registrar_sctr_ok)
+    ejecutar_paso("Fecha inexistente 31/02/2026", lambda: e_sistema.registrar_sctr("44444444", "31/02/2026"))
+    ejecutar_paso("Proveedor no encontrado", lambda: e_sistema.registrar_sctr("99999999", "01/12/2026"))
+    ejecutar_paso("SCTR existente", lambda: e_sistema.registrar_sctr("11111111", "01/12/2026"))
+
+    cabecera("HU-03 / HU-04 BUSCAR PROVEEDOR Y ESTADO DE VIGENCIA")
+    for dni in ("11111111", "22222222", "44444444"):
+        ejecutar_paso(f"Buscar DNI {dni}", lambda d=dni: e_sistema.buscar_por_dni(d).mostrar_datos(hoy))
+    ejecutar_paso("Buscar DNI inválido 1234A", lambda: e_sistema.buscar_por_dni("1234A"))
+    ejecutar_paso("Buscar DNI no registrado", lambda: e_sistema.buscar_por_dni("99999999"))
+
+    cabecera("HU-05 VALIDAR AUTORIZACIÓN DE INGRESO (patrón Strategy)")
+    for dni in ("11111111", "22222222", "33333333", "44444444", "77777777"):
+        ejecutar_paso(f"Validar DNI {dni}", lambda d=dni: mostrar_resultado_validacion(*e_sistema.validar_ingreso(d)))
+
+    cabecera("HU-06 REGISTRAR INGRESO E HISTORIAL")
+
+    def registrar_ingreso_ok():
+        objProveedor, objRegistro = e_sistema.registrar_ingreso("11111111", "Mantenimiento de luminarias - Sede La Molina")
+        print(f"Fecha y hora        : {objRegistro.fecha_hora.strftime('%d/%m/%Y %H:%M')} (automático)")
+        print(f"Área / Responsable  : {objRegistro.area} / {objRegistro.responsable}")
+        print(">> Ingreso registrado correctamente.")
+        imprimir_historial("11111111", e_sistema.historial_por_dni("11111111"))
+    ejecutar_paso("Ingreso permitido", registrar_ingreso_ok)
+    ejecutar_paso("Ingreso de proveedor con SCTR expirado", lambda: e_sistema.registrar_ingreso("22222222", "Cableado"))
+    ejecutar_paso("Ingreso sin motivo", lambda: e_sistema.registrar_ingreso("11111111", ""))
+
+    cabecera("HU-07 RENOVAR SCTR")
+
+    def renovar_ok():
+        objProveedor = e_sistema.buscar_por_dni("22222222")
+        print(f"SCTR actual  : {Fecha.texto(objProveedor.sctr.fecha_inicio)} - "
+              f"{Fecha.texto(objProveedor.sctr.fecha_vencimiento)} (EXPIRADO, "
+              f"{objProveedor.sctr.dias_atraso(hoy)} días de atraso)")
+        e_sistema.renovar_sctr("22222222", "01/12/2026")
+        print(f"Nueva fecha de vencimiento calculada: {Fecha.texto(objProveedor.sctr.fecha_vencimiento)}")
+        print(f"Nuevo estado : {objProveedor.estado_sctr_texto(hoy).upper()}   "
+              f"Días restantes: {objProveedor.sctr.dias_restantes(hoy)}")
+        print(f"Condición    : {objProveedor.condicion.value} (se mantiene)")
+        print(">> SCTR renovado correctamente.")
+    ejecutar_paso("Renovar DNI 22222222", renovar_ok)
+    ejecutar_paso("Renovar con fecha inválida", lambda: e_sistema.renovar_sctr("22222222", "2026-12-01"))
+    ejecutar_paso("Renovar proveedor sin SCTR", lambda: e_sistema.renovar_sctr("44444444", "01/12/2026"))
+
+    cabecera("HU-08 ACTUALIZAR INFORMACIÓN DEL PROVEEDOR")
+    ejecutar_paso("Cambiar condición de 33333333 a APTO", lambda: print(
+        ">> Proveedor actualizado: condición " +
+        e_sistema.actualizar_proveedor("33333333", 5, "APTO").condicion.value))
+    ejecutar_paso("Condición «OBSERVADO»", lambda: e_sistema.actualizar_proveedor("33333333", 5, "OBSERVADO"))
+
+    cabecera(f"HU-09 LISTA DE PROVEEDORES      Fecha: {Fecha.texto(hoy)}")
+    imprimir_lista_proveedores(e_sistema.listar_proveedores(), hoy)
+
+    cabecera(f"HU-10 REPORTE DE VENCIMIENTOS (patrón Factory)      Fecha: {Fecha.texto(hoy)}")
+    for tipo in (TipoReporte.EXPIRADOS, TipoReporte.PROXIMOS_VENCER):
+        ReporteFactory.crear(tipo).generar(e_sistema.listar_proveedores(), hoy)
+        print()
+
+    cabecera("HU-11 INDICADORES DE INGRESOS POR ÁREA")
+    ejecutar_paso("Indicadores del 18/11/2026 al 03/12/2026",
+                  lambda: ReporteFactory.crear(TipoReporte.INGRESOS_POR_AREA, e_sistema.control,
+                                               Fecha.leer("18/11/2026"), Fecha.leer("03/12/2026"))
+                  .generar(e_sistema.listar_proveedores(), hoy))
+    ejecutar_paso("Periodo sin ingresos", lambda: ReporteFactory.crear(
+        TipoReporte.INGRESOS_POR_AREA, e_sistema.control, Fecha.leer("01/01/2026"), Fecha.leer("31/01/2026"))
+        .generar(e_sistema.listar_proveedores(), hoy))
+    ejecutar_paso("Rango de fechas inválido", lambda: ReporteFactory.crear(
+        TipoReporte.INGRESOS_POR_AREA, e_sistema.control, Fecha.leer("30/11/2026"), Fecha.leer("01/11/2026")))
+
+    cabecera("PATRÓN SINGLETON")
+    objRepo1 = RepositorioProveedores.get_instancia()
+    objRepo2 = RepositorioProveedores.get_instancia()
+    print(f"objRepo1 is objRepo2 -> {objRepo1 is objRepo2} (una sola colección de proveedores)")
+    print()
+
+
+def leer_fecha_sistema(e_argumentos):
+    for argumento in e_argumentos:
+        if argumento.startswith("--fecha="):
+            return Fecha.leer(argumento.split("=", 1)[1])
+    return date(2026, 12, 3)
+
+
+def main():
+    try:
+        fecha_hoy = leer_fecha_sistema(sys.argv[1:])
+    except FechaInvalidaError as e:
+        print(f"[Error] {e}")
+        return
+    if "--hoy" in sys.argv:
+        fecha_hoy = date.today()
+    objSistema = SistemaControlProveedores(fecha_hoy)
+    cargar_datos_iniciales(objSistema)
+    if "--demo" in sys.argv:
+        demostracion(objSistema)
+        return
+    objMenu = MenuPrincipal(objSistema)
+    objMenu.ejecutar()
+
+
+if __name__ == "__main__":
+    main()
