@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from datetime import date, datetime, timedelta
 from enum import Enum
 
-from Errores.Errors import (
+from Errores.Errores import (
     CampoVacioError,
     CondicionInvalidaError,
     CredencialesInvalidasError,
@@ -1146,7 +1146,7 @@ def leer_fecha_sistema(e_argumentos):
     for argumento in e_argumentos:
         if argumento.startswith("--fecha="):
             return Fecha.leer(argumento.split("=", 1)[1])
-    return date(2026, 12, 3)
+    return date.today()
 
 
 def main():

@@ -7,7 +7,7 @@ Proyecto desarrollado en **Python** para gestionar el registro, control y valida
 ```text
 sistemamitsui-/
 ├── Errores/
-│   └── Errors.py                   # Excepciones personalizadas para el manejo de errores del sistema
+│   └── Errores.py                  # Excepciones personalizadas para el manejo de errores del sistema
 ├── Validaciones/
 │   └── Validaciones.py             # Funciones de validación (RUC, correo, teléfono y vigencia de documentos/SCTR)
 ├── sistema_gestión_proveedores/    # Lógica principal del sistema de gestión de proveedores
@@ -21,7 +21,7 @@ sistemamitsui-/
   - Verificación de RUC (11 dígitos numéricos iniciados en `10` o `20`).
   - Validación de formato de correo electrónico y número telefónico de 9 dígitos.
   - Control de vigencia de fechas (útil para verificación de SCTR y documentación obligatoria).
-- **Manejo centralizado de errores (`Errores/Errors.py`):**
+- **Manejo centralizado de errores (`Errores/Errores.py`):**
   - Separación de excepciones específicas para capturar fallos de ingreso o reglas de negocio.
 - **Gestión de proveedores (`sistema_gestión_proveedores`):**
   - Módulo central con el flujo principal del sistema.
